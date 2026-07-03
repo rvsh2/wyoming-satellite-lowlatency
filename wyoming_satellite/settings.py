@@ -131,6 +131,12 @@ class WakeSettings(ServiceSettings):
     refractory_seconds: Optional[float] = 5.0
     """Seconds after a wake word detection before another detection is handled."""
 
+    buffer_seconds: float = 0.5
+    """Seconds of audio to keep from before wake word detection and send to
+    the server when streaming starts (0 to disable). Covers the gap between
+    the end of the wake word and the Detection event so the start of speech
+    is not lost."""
+
 
 @dataclass(frozen=True)
 class VadSettings:

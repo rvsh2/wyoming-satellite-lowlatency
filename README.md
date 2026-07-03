@@ -1,6 +1,74 @@
-# Deprecation Notice
+# Wyoming Satellite — Low Latency Fork
 
-**NOTE**: This project is no longer maintained as it has been replaced by [Linux Voice Assistant](https://github.com/OHF-Voice/linux-voice-assistant) that uses the ESPHome protocol, which supports the newest features (e.g, media player, stop wake word, start/continue conversation, and timers)
+Fork of [rhasspy/wyoming-satellite](https://github.com/rhasspy/wyoming-satellite) focused on minimizing the end-to-end response time of the voice pipeline: wake word → STT → LLM → TTS playback.
+
+## What's different from upstream
+
+### 1. Wake word pre-detection audio buffer (new)
+
+Wake word detection always fires some time *after* the wake word ends (model inference, network round-trip, optional verification cascade). In upstream, all audio from that gap is lost — if you start speaking immediately after the wake word, the beginning of your command never reaches STT, causing recognition errors and forcing you to pause after the wake word.
+
+This fork keeps a ring buffer of the most recent microphone audio while waiting for the wake word. On detection, the buffered audio is flushed to the server right after `RunPipeline`, before live streaming starts, so **the start of your speech is never lost and you can speak immediately** ("on top of" the beep).
+
+* New flag: `--wake-buffer-seconds` (default: `0.5`, set `0` to disable)
+* Increase to `1.0` if your wake service uses a verification cascade (e.g. two-stage nanowakeword) which delays the `Detection` event.
+* The streaming handoff was also reordered so that mic audio arriving *while* the pipeline is starting lands in the buffer and is delivered in order — upstream could send chunks to the server before `RunPipeline` was sent.
+* Note: the buffer may include the tail of the wake word itself; STT engines with VAD handle this well, but if you see wake word fragments in transcripts, lower the value.
+
+### 2. `Played` event decoupled from snd disconnect + persistent snd connection (new)
+
+Upstream spawns a new playback process (e.g. `paplay`) / reconnects the snd service for **every** sound: awake beep, done beep, and the TTS response. Process spawn plus audio stream setup adds ~50–200 ms before the first TTS sample is audible. Upstream also only sent the `Played` event in the disconnect path, so keeping the connection open was not possible without breaking Home Assistant.
+
+* `Played` is now always sent to the server after TTS `AudioStop`, regardless of the disconnect setting.
+* New flag: `--snd-no-disconnect-after-stop` keeps the snd program/service connected between playbacks.
+* Trade-off: with a persistent connection, `Played` is sent as soon as the last chunk is written, which may be slightly *before* audio physically finishes playing (the disconnect path waits for the player process to drain). If you use "continue conversation" flows, test both settings.
+
+### 3. Short feedback sounds (new)
+
+`sounds/awake-short.wav` (0.12 s) and `sounds/done-short.wav` (0.12 s). Why it matters:
+
+* With the default `--mic-mute-during-awake-wav` behavior, the microphone is **muted for the awake WAV duration + 0.5 s** — with the stock 0.4 s WAV that is ~0.9 s of dead time after the wake word during which your speech is dropped.
+* The done WAV shares the (serial) playback queue with the TTS response: if STT+LLM+TTS respond faster than the done WAV duration, the response audio waits for it to finish. The stock `done.wav` is 1.116 s.
+
+## Recommended low-latency configuration
+
+``` sh
+script/run \
+  --name 'my satellite' \
+  --uri 'tcp://0.0.0.0:10700' \
+  --mic-command 'parecord --rate=16000 --channels=1 --format=s16le --raw' \
+  --snd-command 'paplay --rate=22050 --channels=1 --format=s16le --raw' \
+  --wake-uri 'tcp://127.0.0.1:10400' \
+  --wake-word-name 'ok_nabu' \
+  --wake-buffer-seconds 0.5 \
+  --awake-wav sounds/awake-short.wav \
+  --done-wav sounds/done-short.wav \
+  --mic-no-mute-during-awake-wav \
+  --mic-seconds-to-mute-after-awake-wav 0
+```
+
+Checklist:
+
+* `--mic-no-mute-during-awake-wav` — don't drop microphone audio while the awake beep plays; combined with the wake buffer, you can speak with no pause at all. If the beep leaks into transcripts, keep muting but set `--mic-seconds-to-mute-after-awake-wav 0` and use the short awake WAV (~0.12 s dead time instead of ~0.9 s).
+* Short awake/done WAVs (or no `--done-wav` at all — the TTS response itself is the confirmation).
+* Do **not** run production with `--debug` and `--debug-recording-dir` — the debug recorder writes every microphone chunk to disk.
+* Optionally `--snd-no-disconnect-after-stop` to avoid the player process spawn before each playback (see trade-off above).
+* STT/LLM/TTS inference latency is server-side (Home Assistant pipeline) and out of scope of the satellite — but the satellite already plays TTS chunks as they stream in, so use a TTS service that streams audio.
+
+## Testing
+
+``` sh
+python3 -m venv .venv && .venv/bin/pip install -e . pytest pytest-asyncio
+.venv/bin/python -m pytest tests/
+```
+
+Latency-related behavior is covered by `tests/test_latency.py`.
+
+---
+
+# Upstream deprecation notice
+
+**NOTE**: The upstream project is no longer maintained as it has been replaced by [Linux Voice Assistant](https://github.com/OHF-Voice/linux-voice-assistant) that uses the ESPHome protocol, which supports the newest features (e.g, media player, stop wake word, start/continue conversation, and timers)
 
 ---
 

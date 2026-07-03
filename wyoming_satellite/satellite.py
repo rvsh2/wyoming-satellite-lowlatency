@@ -615,14 +615,14 @@ class SatelliteBase:
 
                 await snd_client.write_event(event)
 
-                if self.settings.snd.disconnect_after_stop and AudioStop.is_type(
-                    event.type
-                ):
-                    await _disconnect()
+                if AudioStop.is_type(event.type):
+                    if self.settings.snd.disconnect_after_stop:
+                        await _disconnect()
+                        snd_client = None  # reconnect on next event
+
                     if snd_event.is_tts:
                         await self.event_to_server(Played().event())
                         await self.trigger_played()
-                    snd_client = None  # reconnect on next event
             except asyncio.CancelledError:
                 break
             except Exception:
@@ -1213,6 +1213,21 @@ class WakeStreamingSatellite(SatelliteBase):
         if settings.vad.enabled:
             _LOGGER.warning("VAD is enabled but will not be used")
 
+        # Audio from right before wake word detection (circular buffer). This
+        # covers the time between the end of the wake word and the Detection
+        # event so the start of speech is not lost.
+        self._wake_audio_buffer: Optional[RingBuffer] = None
+        if settings.wake.buffer_seconds > 0:
+            wake_buffer_bytes = int(
+                math.ceil(
+                    settings.wake.buffer_seconds
+                    * settings.mic.rate
+                    * settings.mic.width
+                    * settings.mic.channels
+                )
+            )
+            self._wake_audio_buffer = RingBuffer(maxlen=wake_buffer_bytes)
+
         # Used for debug audio recording so both wake and stt WAV files have the
         # same timestamp.
         self._debug_recording_timestamp: Optional[int] = None
@@ -1311,6 +1326,14 @@ class WakeStreamingSatellite(SatelliteBase):
             # Forward to server
             await self.event_to_server(event)
         else:
+            if self._wake_audio_buffer is not None:
+                # Keep audio from right before detection
+                if audio_bytes is None:
+                    chunk = AudioChunk.from_event(event)
+                    audio_bytes = chunk.audio
+
+                self._wake_audio_buffer.put(audio_bytes)
+
             # Forward to wake word service
             await self.event_to_wake(event)
 
@@ -1345,9 +1368,6 @@ class WakeStreamingSatellite(SatelliteBase):
 
             _LOGGER.debug(detection)
 
-            self.is_streaming = True
-            _LOGGER.debug("Streaming audio")
-
             if self.settings.wake.refractory_seconds is not None:
                 # Another detection may not occur for this wake word until
                 # refractory period is over.
@@ -1371,6 +1391,25 @@ class WakeStreamingSatellite(SatelliteBase):
                         break
 
             await self._send_run_pipeline(pipeline_name=pipeline_name)
+
+            if self._wake_audio_buffer is not None:
+                # Send audio from right before/during detection first, so
+                # speech that started while the pipeline was starting is not
+                # lost. Mic audio keeps filling the buffer until is_streaming
+                # is set below.
+                buffered_audio = self._wake_audio_buffer.getvalue()
+                if buffered_audio:
+                    await self.event_to_server(
+                        AudioChunk(
+                            rate=self.settings.mic.rate,
+                            width=self.settings.mic.width,
+                            channels=self.settings.mic.channels,
+                            audio=buffered_audio,
+                        ).event()
+                    )
+
+            self.is_streaming = True
+            _LOGGER.debug("Streaming audio")
             await self.forward_event(event)  # forward to event service
             await self.trigger_detection(Detection.from_event(event))
             await self.trigger_streaming_start()

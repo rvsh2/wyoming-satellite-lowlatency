@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.2 (low-latency fork)
+
+- Add wake word pre-detection audio buffer (`--wake-buffer-seconds`, default 0.5) so speech right after the wake word is not lost
+- Send buffered/live audio to server only after `RunPipeline` (correct event ordering)
+- Always send `played` event after TTS audio stop, even when snd service is not disconnected
+- Add `--snd-no-disconnect-after-stop` to keep snd service/program connected between playbacks
+- Add short feedback sounds (`sounds/awake-short.wav`, `sounds/done-short.wav`)
+
 ## 1.4.1
 
 - Send `played` event to server

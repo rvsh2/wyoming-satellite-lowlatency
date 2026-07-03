@@ -115,6 +115,11 @@ async def main() -> None:
         help="Sample channels of snd-command (default: 1)",
     )
     parser.add_argument("--snd-volume-multiplier", type=float, default=1.0)
+    parser.add_argument(
+        "--snd-no-disconnect-after-stop",
+        action="store_true",
+        help="Keep snd service/program connected after audio stops. Avoids process/connection startup delay before each playback, but the Played event may be sent before audio has physically finished playing",
+    )
 
     # Local wake word detection
     parser.add_argument("--wake-uri", help="URI of Wyoming wake word detection service")
@@ -150,6 +155,12 @@ async def main() -> None:
         type=float,
         default=5.0,
         help="Seconds after a wake word detection before another detection is handled (default: 5)",
+    )
+    parser.add_argument(
+        "--wake-buffer-seconds",
+        type=float,
+        default=0.5,
+        help="Seconds of audio to keep from before wake word detection and send to the server when streaming starts (default: 0.5, 0 to disable)",
     )
 
     # Voice activity detector
@@ -386,6 +397,7 @@ async def main() -> None:
                 if args.wake_refractory_seconds > 0
                 else None
             ),
+            buffer_seconds=args.wake_buffer_seconds,
         ),
         snd=SndSettings(
             uri=args.snd_uri,
@@ -396,6 +408,7 @@ async def main() -> None:
             volume_multiplier=args.snd_volume_multiplier,
             awake_wav=args.awake_wav,
             done_wav=args.done_wav,
+            disconnect_after_stop=(not args.snd_no_disconnect_after_stop),
         ),
         event=EventSettings(
             uri=args.event_uri,
