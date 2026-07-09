@@ -1,0 +1,61 @@
+# Satellite wake word — QUARTZNET detector, whisper ASR as the verifier.
+# One of three interchangeable variants (conformer / quartznet / bcresnet);
+# all serve the wake word as "agata", so switching = just:
+#
+#   docker compose -f compose-sat-quartznet.yml --env-file /opt/ha/wyoming-nanowakeword/.env up -d
+#
+# Ports on this host:
+#   10402 -> Wyoming (wake service for the wyoming-satellite systemd unit)
+#   10403 -> HTTP API (NanoWakeWord integration in Home Assistant)
+#
+# Verification is whisper-only (--verify-asr-*): model-vs-model verification
+# against the central server was a rubber stamp once both ran the same
+# conformer — ambient speech woke the satellite every few seconds
+# (2026-07-09). The transcript check is the stage that actually discriminates.
+
+services:
+  nanowakeword-satellite:
+    container_name: nanowakeword-satellite
+    image: wyoming-nanowakeword:local
+    restart: unless-stopped
+    networks:
+      - bridge-network
+    ports:
+      - "127.0.0.1:10402:10400"
+      - "0.0.0.0:10403:10401"
+    volumes:
+      - ./nanowakeword-data:/data
+      # Variant selector: overlays /data/models.yaml (read-only by design —
+      # model config is code; the API's models.yaml upload won't work here).
+      - ./models-sat-quartznet.yaml:/data/models.yaml:ro
+    command:
+      - wyoming-nanowakeword
+      - --uri
+      - tcp://0.0.0.0:10400
+      - --model-dir
+      - /data
+      - --default-model
+      - agata
+      # Global fallback; per-model operating points live in the models yaml.
+      - --threshold
+      - "0.45"
+      - --http-port
+      - "10401"
+      - --http-token
+      - ${NANOWAKEWORD_HTTP_TOKEN:?}
+      # whisper.cpp container on the same bridge-network; the wake word must
+      # appear in the transcript before a Detection is emitted (fail-open).
+      - --verify-asr-url
+      - http://whispercpp:4050/inference
+      - --verify-asr-keyword
+      - agat
+      - --verify-asr-prompt
+      - "Agata? Agatka? Agato?"
+      - --capture-dir
+      - /data/captures
+      # Log per-candidate verifier verdicts while the variants are evaluated.
+      - --debug
+
+networks:
+  bridge-network:
+    external: true

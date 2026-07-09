@@ -1,0 +1,29 @@
+# Satellite detector variant: QuartzNet v1 (light, 1.8 MB — the choice for
+# weak satellite hardware). Mounted over /data/models.yaml by
+# compose-sat-quartznet.yml. Wake word id stays "agata".
+models:
+  agata:
+    phrase: "Agata"
+    language: "pl"
+    architecture: "quartznet (ASR-verified)"
+    version: "v1"
+    # Historical satellite operating point (the old global --threshold 0.45).
+    threshold: 0.45
+    trigger_level: 1
+    members:
+      - model: "agata_quartznet"
+        role: "primary"
+        threshold: 0.45
+
+  agata_conformer:
+    hidden: true
+    architecture: "conformer"
+    version: "v2"
+  agata_quartznet:
+    hidden: true
+    architecture: "quartznet"
+    version: "v1"
+  agata_bcresnet:
+    hidden: true
+    architecture: "bcresnet"
+    version: "v5"

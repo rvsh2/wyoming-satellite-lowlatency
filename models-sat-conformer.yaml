@@ -1,0 +1,33 @@
+# Satellite detector variant: Conformer v2 (recall-tuned, same model as the
+# central server). Mounted over /data/models.yaml by compose-sat-conformer.yml.
+# The wake word id is always "agata" regardless of variant, so the
+# wyoming-satellite systemd unit never needs to change.
+models:
+  agata:
+    phrase: "Agata"
+    language: "pl"
+    architecture: "conformer (ASR-verified)"
+    version: "v2"
+    # Measured operating point behind whisper verification (FLEURS pl,
+    # 2026-07-08: 0 false accepts, full recall).
+    threshold: 0.6
+    trigger_level: 2
+    members:
+      - model: "agata_conformer"
+        role: "primary"
+        threshold: 0.6
+
+  # Backing models present in nanowakeword-data/ — hidden so they don't show
+  # up as separate wake words.
+  agata_conformer:
+    hidden: true
+    architecture: "conformer"
+    version: "v2"
+  agata_quartznet:
+    hidden: true
+    architecture: "quartznet"
+    version: "v1"
+  agata_bcresnet:
+    hidden: true
+    architecture: "bcresnet"
+    version: "v5"

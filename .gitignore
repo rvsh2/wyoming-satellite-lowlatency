@@ -15,3 +15,9 @@ __pycache__/
 
 /dist/
 /local/
+
+# Deployment data (models are binaries; captures/recordings are private audio)
+nanowakeword-data/
+debug-recordings/
+*.superseded
+sounds/*.orig

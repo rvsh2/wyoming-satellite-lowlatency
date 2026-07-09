@@ -1,0 +1,31 @@
+# Satellite detector variant: BC-ResNet v5. Mounted over /data/models.yaml
+# by compose-sat-bcresnet.yml. Wake word id stays "agata".
+#
+# NOTE: 0.6/2 is a STARTING POINT, not a measured operating point (bcresnet
+# was not part of the 2026-07-08 FLEURS evaluation). Tune with live scores:
+#   curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:10403/api/scores
+models:
+  agata:
+    phrase: "Agata"
+    language: "pl"
+    architecture: "bcresnet (ASR-verified)"
+    version: "v5"
+    threshold: 0.6
+    trigger_level: 2
+    members:
+      - model: "agata_bcresnet"
+        role: "primary"
+        threshold: 0.6
+
+  agata_conformer:
+    hidden: true
+    architecture: "conformer"
+    version: "v2"
+  agata_quartznet:
+    hidden: true
+    architecture: "quartznet"
+    version: "v1"
+  agata_bcresnet:
+    hidden: true
+    architecture: "bcresnet"
+    version: "v5"
